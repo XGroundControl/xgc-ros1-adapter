@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>xgc_ros1_tools_adapter</name>
+  <version>0.6.0</version>
+  <description>Typed ROS1 topic and service operations exposed over XRPC.</description>
+
+  <maintainer email="apt@xgroundcontrol.com">XGroundControl Maintainers</maintainer>
+  <license>LicenseRef-XGC-NonCommercial-1.0</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>ros_babel_fish</depend>
+  <depend>rosbag</depend>
+  <depend>roscpp</depend>
+  <depend>roslib</depend>
+  <depend>rosgraph_msgs</depend>
+  <depend>xgc_ros1_adapter_common</depend>
+  <build_depend>libjsoncpp-dev</build_depend>
+  <build_depend>libxgc-xrpc-dev</build_depend>
+  <exec_depend>python3</exec_depend>
+  <exec_depend version_gte="0.2.1-9~focal">python3-xgc-xrpc</exec_depend>
+  <exec_depend>rospy</exec_depend>
+  <depend>mavros_msgs</depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>libjsoncpp1</exec_depend>
+  <exec_depend>libxgc-xrpc3</exec_depend>
+
+  <test_depend>geometry_msgs</test_depend>
+  <test_depend>rostest</test_depend>
+  <depend>std_msgs</depend>
+  <test_depend>std_srvs</test_depend>
+</package>

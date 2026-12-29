@@ -1,0 +1,9 @@
+# Catkin workspace generated state
+/.catkin_workspace
+/build/
+/devel/
+/install/
+/logs/
+/Testing/
+__pycache__/
+*.pyc

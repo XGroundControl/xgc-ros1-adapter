@@ -1,0 +1,236 @@
+{
+  "schema": "xgc.interfaces.v1",
+  "owner": "xgc-ros1-adapter",
+  "provides": [],
+  "consumes": [
+    {
+      "id": "math.geometry",
+      "major": 1,
+      "owner": "xgc-math",
+      "minimum": "libxgc-math-geometry-dev",
+      "phases": [
+        "build"
+      ],
+      "surface": "headers",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/scene_ros1_adapter/src/core/document.cpp",
+      "test": "src/scene_ros1_adapter/test/core/compiled_test.cpp",
+      "producer_output": "libxgc-math-geometry-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "math.scene",
+      "major": 1,
+      "owner": "xgc-math",
+      "minimum": "libxgc-math-scene-dev",
+      "phases": [
+        "build"
+      ],
+      "surface": "headers",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/scene_ros1_adapter/src/lidar/engine.cpp",
+      "test": "src/scene_ros1_adapter/test/lidar/engine_test.cpp",
+      "producer_output": "libxgc-math-scene-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "vrpn.tracker",
+      "major": 1,
+      "owner": "xgc-vrpn-zenoh",
+      "minimum": "xgc-vrpn-zenoh-dev",
+      "phases": [
+        "build",
+        "schema"
+      ],
+      "surface": "schema",
+      "install": "none",
+      "release": "verify",
+      "callsite": "src/common/src/zenoh_localization_input.cpp",
+      "test": "src/common/test/zenoh_localization_input_test.cpp",
+      "producer_output": "xgc-vrpn-zenoh-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "wire.robot-server",
+      "major": 1,
+      "owner": "xgc-protobuf",
+      "minimum": "xgc-protobuf-dev",
+      "phases": [
+        "build",
+        "schema"
+      ],
+      "surface": "schema",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/common/src/robot_server.cpp",
+      "test": "src/common/test/robot_server_test.cpp",
+      "producer_output": "xgc-protobuf-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "xrpc.grpc-headers",
+      "major": 2,
+      "owner": "xgc-xrpc",
+      "minimum": "libxgc-xrpc-grpc-dev",
+      "phases": [
+        "build"
+      ],
+      "surface": "headers",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/common/src/robot_server.cpp",
+      "test": "src/common/test/robot_server_test.cpp",
+      "producer_output": "libxgc-xrpc-grpc-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "xrpc.grpc-shared",
+      "major": 2,
+      "owner": "xgc-xrpc",
+      "minimum": "libxgc-xrpc-grpc3",
+      "phases": [
+        "runtime"
+      ],
+      "surface": "abi",
+      "install": "required",
+      "release": "verify",
+      "callsite": "src/common/src/robot_server.cpp",
+      "test": "src/common/test/robot_server_test.cpp"
+    },
+    {
+      "id": "xrpc.http-headers",
+      "major": 2,
+      "owner": "xgc-xrpc",
+      "minimum": "libxgc-xrpc-dev",
+      "phases": [
+        "build"
+      ],
+      "surface": "headers",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/ros1_tools_adapter/src/main.cpp",
+      "test": "src/common/test/robot_server_test.cpp",
+      "producer_output": "libxgc-xrpc-dev",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "xrpc.http-shared",
+      "major": 2,
+      "owner": "xgc-xrpc",
+      "minimum": "libxgc-xrpc3",
+      "phases": [
+        "runtime"
+      ],
+      "surface": "abi",
+      "install": "required",
+      "release": "verify",
+      "callsite": "src/ros1_tools_adapter/src/main.cpp",
+      "test": "src/common/test/robot_server_test.cpp"
+    },
+    {
+      "id": "xrpc.python",
+      "major": 1,
+      "owner": "xgc-xrpc",
+      "minimum": "python3-xgc-xrpc",
+      "phases": [
+        "runtime"
+      ],
+      "surface": "client",
+      "install": "required",
+      "release": "verify",
+      "callsite": "src/ros1_tools_adapter/scripts/rosbag_recorder.py",
+      "test": "src/ros1_tools_adapter/test/test_rosbag_record_facts.py"
+    },
+    {
+      "id": "ros1.geometry.noetic",
+      "major": 1,
+      "owner": "xgc-ros-msgs",
+      "minimum": "ros-noetic-xgc-geometry-msgs",
+      "phases": [
+        "build",
+        "schema"
+      ],
+      "surface": "schema",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/scene_ros1_adapter/include/xgc_scene/ros_outputs.hpp",
+      "test": ".xgc2/scripts/check_installed_packages.sh",
+      "producer_output": "ros-noetic-xgc-geometry-msgs",
+      "ci_input": true,
+      "requires": false
+    },
+    {
+      "id": "ros1.ugv-reset.noetic",
+      "major": 1,
+      "owner": "xgc-ros-msgs",
+      "minimum": "ros-noetic-xgc-ugv-reset-msgs",
+      "phases": [
+        "build",
+        "schema"
+      ],
+      "surface": "schema",
+      "install": "none",
+      "release": "rebuild",
+      "callsite": "src/ugv_ros1_adapter/include/xgc_ugv_ros1_adapter/robot_runtime.hpp",
+      "test": ".xgc2/scripts/check_installed_packages.sh",
+      "producer_output": "ros-noetic-xgc-ugv-reset-msgs",
+      "ci_input": true,
+      "requires": false
+    },
+    {
+      "id": "gazebo.editable-world",
+      "major": 1,
+      "owner": "xgc-gazebo-classic-scenes",
+      "minimum": "ros-noetic-xgc-gazebo-sim-worlds",
+      "phases": [
+        "runtime",
+        "optional",
+        "test"
+      ],
+      "surface": "resource",
+      "install": "optional",
+      "release": "verify",
+      "callsite": "src/scene_ros1_adapter/include/xgc_scene/prepare.hpp",
+      "test": ".xgc2/scripts/build_debs_in_docker.sh"
+    },
+    {
+      "id": "zenoh.sdk",
+      "major": 1,
+      "owner": "xgc-zenoh",
+      "minimum": "xgc-zenoh",
+      "phases": [
+        "build"
+      ],
+      "surface": "headers",
+      "install": "none",
+      "release": "verify",
+      "callsite": "src/common/src/zenoh_localization_input.cpp",
+      "test": ".xgc2/scripts/check_installed_packages.sh",
+      "producer_output": "xgc-zenoh",
+      "ci_input": true,
+      "requires": true
+    },
+    {
+      "id": "zenoh.runtime",
+      "major": 1,
+      "owner": "xgc-zenoh",
+      "minimum": "xgc-zenoh",
+      "phases": [
+        "runtime"
+      ],
+      "surface": "abi",
+      "install": "required",
+      "release": "verify",
+      "callsite": "src/common/src/zenoh_localization_input.cpp",
+      "test": ".xgc2/scripts/check_installed_packages.sh"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>xgc_scene_ros1_adapter</name>
+  <version>0.1.0</version>
+  <description>Run-owned scene authoring, visualization and simulator application over XRPC.</description>
+  <maintainer email="apt@xgroundcontrol.com">XGroundControl Maintainers</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>roscpp</depend>
+  <depend>tf2_ros</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>xgc2_geometry_msgs</depend>
+
+  <build_depend version_gte="0.2.1-9~focal">libxgc-xrpc-dev</build_depend>
+  <exec_depend version_gte="0.2.1-9~focal">libxgc-xrpc3</exec_depend>
+  <build_depend>nlohmann-json3-dev</build_depend>
+  <build_depend>libyaml-cpp-dev</build_depend>
+  <build_depend>libssl-dev</build_depend>
+  <build_depend>libassimp-dev</build_depend>
+  <build_depend>libpugixml-dev</build_depend>
+  <build_depend version_gte="0.6.0-12~focal">libxgc-math-scene-dev</build_depend>
+  <build_depend>libjsoncpp-dev</build_depend>
+  <build_depend>libsdformat9-dev</build_depend>
+  <exec_depend>python3</exec_depend>
+
+  <test_depend>rostest</test_depend>
+  <test_depend>gtest</test_depend>
+  <test_depend>gazebo_sim_worlds</test_depend>
+</package>

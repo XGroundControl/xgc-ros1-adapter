@@ -1,0 +1,523 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+INSTALL_ROOT=""
+OUTPUT_DIR=""
+ROS_DISTRO="${ROS_DISTRO:-noetic}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+COMMON_PACKAGE="ros-${ROS_DISTRO}-xgc-ros1-adapter-common"
+COMMON_ROS_PACKAGE="xgc_ros1_adapter_common"
+PX4_PACKAGE="ros-${ROS_DISTRO}-xgc-px4-multirotor-adapter"
+PX4_ROS_PACKAGE="xgc_px4_multirotor_ros1_adapter"
+UGV_PACKAGE="ros-${ROS_DISTRO}-xgc-ugv-adapter"
+UGV_ROS_PACKAGE="xgc_ugv_ros1_adapter"
+TOOLS_PACKAGE="ros-${ROS_DISTRO}-xgc-ros1-tools-adapter"
+TOOLS_ROS_PACKAGE="xgc_ros1_tools_adapter"
+SCENE_PACKAGE="ros-${ROS_DISTRO}-xgc-scene-adapter"
+SCENE_SDK_PACKAGE="libxgc-scene-core-dev"
+SCENE_ROS_PACKAGE="xgc_scene_ros1_adapter"
+XGC2_SOURCE_DIGEST="${XGC2_SOURCE_DIGEST:-}"
+test -s "${REPO_ROOT}/LICENSES/MIT.txt" || {
+  echo "missing required license file: LICENSES/MIT.txt" >&2
+  exit 1
+}
+test -s "${REPO_ROOT}/LICENSES/LicenseRef-XGC-NonCommercial-1.0.txt" || {
+  echo "missing required license file: LICENSES/LicenseRef-XGC-NonCommercial-1.0.txt" >&2
+  exit 1
+}
+
+product_version() {
+  awk -F': *' '/^version:[[:space:]]*/ {print $2; exit}' \
+    "${REPO_ROOT}/.xgc2/product.yml"
+}
+
+VERSION="${PACKAGE_VERSION:-$(product_version)}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --install-root)
+      INSTALL_ROOT="$2"
+      shift 2
+      ;;
+    --output-dir)
+      OUTPUT_DIR="$2"
+      shift 2
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ -z "${INSTALL_ROOT}" || -z "${OUTPUT_DIR}" ]]; then
+  echo "--install-root and --output-dir are required" >&2
+  exit 1
+fi
+if [[ -z "${VERSION}" ]]; then
+  echo "package version is missing" >&2
+  exit 1
+fi
+if [[ -n "${XGC2_SOURCE_DIGEST}" && ! "${XGC2_SOURCE_DIGEST}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "XGC2_SOURCE_DIGEST must be empty or 64 lowercase hex characters" >&2
+  exit 1
+fi
+
+append_source_digest() {
+  local control_file="$1"
+  local source_digest="$2"
+  [[ -z "${source_digest}" ]] \
+    || printf 'X-XGC2-Source-Digest: %s\n' "${source_digest}" >>"${control_file}"
+}
+
+ARCH="$(dpkg --print-architecture)"
+PREFIX="/opt/ros/${ROS_DISTRO}"
+PREFIX_ROOT="${INSTALL_ROOT}${PREFIX}"
+BUILD_DIR="$(mktemp -d)"
+
+cleanup() {
+  rm -rf "${BUILD_DIR}"
+}
+trap cleanup EXIT
+
+mkdir -p "${OUTPUT_DIR}"
+rm -f \
+  "${OUTPUT_DIR}/${COMMON_PACKAGE}_"*.deb \
+  "${OUTPUT_DIR}/${PX4_PACKAGE}_"*.deb \
+  "${OUTPUT_DIR}/${UGV_PACKAGE}_"*.deb \
+  "${OUTPUT_DIR}/${TOOLS_PACKAGE}_"*.deb \
+  "${OUTPUT_DIR}/${SCENE_PACKAGE}_"*.deb \
+  "${OUTPUT_DIR}/${SCENE_SDK_PACKAGE}_"*.deb
+
+mkdir -p "${BUILD_DIR}/debian"
+cat > "${BUILD_DIR}/debian/control" <<EOF
+Source: xgc-ros1-adapter
+Section: misc
+Priority: optional
+Maintainer: XGroundControl Maintainers <apt@xgroundcontrol.com>
+
+Package: ${COMMON_PACKAGE}
+Architecture: any
+
+Package: ${PX4_PACKAGE}
+Architecture: any
+
+Package: ${UGV_PACKAGE}
+Architecture: any
+
+Package: ${TOOLS_PACKAGE}
+Architecture: any
+
+Package: ${SCENE_PACKAGE}
+Architecture: any
+
+Package: ${SCENE_SDK_PACKAGE}
+Architecture: any
+
+EOF
+
+binary_dependencies() {
+  local -a binaries=("$@")
+  local -a options=()
+  local binary
+  local output
+  local dependencies
+  for binary in "${binaries[@]}"; do
+    options+=("-e${binary}")
+  done
+  # The libraries of the common package are not installed yet: look into its
+  # build tree, which carries the shlibs file that names the package.
+  if [[ -d "${BUILD_DIR}/${COMMON_PACKAGE}/DEBIAN" ]]; then
+    options+=("-S${BUILD_DIR}/${COMMON_PACKAGE}")
+  fi
+  # A package of libraries does not depend on itself.
+  if [[ -n "${EXCLUDE_PACKAGE:-}" ]]; then
+    options+=("-x${EXCLUDE_PACKAGE}")
+  fi
+  output="$(cd "${BUILD_DIR}" && dpkg-shlibdeps -O "${options[@]}")"
+  dependencies="${output#shlibs:Depends=}"
+  if [[ "${dependencies}" == "${output}" || -z "${dependencies}" ]]; then
+    echo "dpkg-shlibdeps did not produce executable dependencies" >&2
+    exit 1
+  fi
+  if grep -Eq '(^|, )(libxgc-xrpc-dev|libxgc-xrpc-grpc-dev|xgc-protobuf-dev)( |[(,]|$)' \
+      <<<"${dependencies}"; then
+    echo "shlibs dependencies leaked a build-only XGC2 package" >&2
+    exit 1
+  fi
+  printf '%s\n' "${dependencies}"
+}
+
+copy_path() {
+  local src="$1"
+  local dst_root="$2"
+  if [[ -e "${src}" || -L "${src}" ]]; then
+    mkdir -p "${dst_root}$(dirname "${src#${INSTALL_ROOT}}")"
+    cp -a "${src}" "${dst_root}${src#${INSTALL_ROOT}}"
+  fi
+}
+
+write_control() {
+  local pkg_root="$1"
+  local package="$2"
+  local depends="$3"
+  local summary="$4"
+  local detail="$5"
+  local previous="${package/ros-${ROS_DISTRO}-xgc-/ros-${ROS_DISTRO}-xgc2-}"
+  if [[ "$previous" == "$package" ]] || grep -Eq '(^|[,|])[[:space:]]*(lib|python3-|ros-[a-z]+-)?xgc2-' <<<"$depends"; then
+    echo "unexpected adapter identity or retired dependency for $package" >&2
+    return 1
+  fi
+  mkdir -p "${pkg_root}/DEBIAN"
+  cat > "${pkg_root}/DEBIAN/control" <<EOF
+Package: ${package}
+Version: ${VERSION}
+Section: misc
+Priority: optional
+Architecture: ${ARCH}
+Conflicts: ${previous}
+Replaces: ${previous}
+Maintainer: XGroundControl Maintainers <apt@xgroundcontrol.com>
+Depends: ${depends}
+Description: ${summary}
+ ${detail}
+EOF
+  append_source_digest "${pkg_root}/DEBIAN/control" "${XGC2_SOURCE_DIGEST}"
+}
+
+write_copyright() {
+  local pkg_root="$1"
+  local package="$2"
+  local doc_dir="${pkg_root}/usr/share/doc/${package}"
+  local mit_lic="${REPO_ROOT}/LICENSES/MIT.txt"
+  local nc_lic="${REPO_ROOT}/LICENSES/LicenseRef-XGC-NonCommercial-1.0.txt"
+
+  mkdir -p "${doc_dir}"
+  case "${package}" in
+    "${SCENE_PACKAGE}"|"${SCENE_SDK_PACKAGE}")
+      {
+        printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
+        printf 'Upstream-Name: xgc_scene_ros1_adapter\n'
+        printf '\n'
+        printf 'Files: *\n'
+        printf 'Copyright: 2026 XGC Team\n'
+        printf 'License: MIT\n\n'
+        tr -d '\r' < "${mit_lic}"
+      } > "${doc_dir}/copyright"
+      ;;
+    "${COMMON_PACKAGE}")
+      local zenoh_notices="${ZENOHC_PREFIX:-/opt/xgc/zenoh}/share/licenses"
+      local component document zfile
+      for component in zenoh-c zenoh; do
+        for document in NOTICE.md LICENSE; do
+          zfile="${zenoh_notices}/${component}/${document}"
+          [[ -f "${zfile}" && -s "${zfile}" && ! -L "${zfile}" ]] || {
+            echo "Missing SDK attribution for ${component}/${document}: ${zfile}" >&2
+            exit 1
+          }
+        done
+      done
+      {
+        printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
+        printf 'Upstream-Name: xgc-ros1-adapter\n'
+        printf '\n'
+        printf 'Files: *\n'
+        printf 'Copyright: 2026 XGC Team\n'
+        printf 'SPDX-License-Identifier: LicenseRef-XGC-NonCommercial-1.0\n\n'
+        tr -d '\r' < "${nc_lic}"
+        # zenohc::static brings both the binding and its underlying implementation.
+        for component in zenoh-c zenoh; do
+          printf '\n\nEclipse %s 1.10.2\n' "${component}"
+          for document in NOTICE.md LICENSE; do
+            zfile="${zenoh_notices}/${component}/${document}"
+            tr -d '\r' < "${zfile}"
+            printf '\n'
+          done
+        done
+      } > "${doc_dir}/copyright"
+      ;;
+    "${PX4_PACKAGE}"|"${UGV_PACKAGE}"|"${TOOLS_PACKAGE}")
+      {
+        printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
+        printf 'Upstream-Name: xgc-ros1-adapter\n'
+        printf '\n'
+        printf 'Files: *\n'
+        printf 'Copyright: 2026 XGC Team\n'
+        printf 'SPDX-License-Identifier: LicenseRef-XGC-NonCommercial-1.0\n\n'
+        tr -d '\r' < "${nc_lic}"
+      } > "${doc_dir}/copyright"
+      ;;
+    *)
+      echo "unknown adapter package for copyright: ${package}" >&2
+      exit 2
+      ;;
+  esac
+  chmod 0644 "${doc_dir}/copyright"
+  test -s "${doc_dir}/copyright"
+}
+
+build_deb() {
+  local pkg_root="$1"
+  local package="$2"
+  local doc_dir="${pkg_root}/usr/share/doc/${package}"
+  mkdir -p "${doc_dir}"
+  cp "${REPO_ROOT}/README.md" "${doc_dir}/README.md"
+  cp -r "${REPO_ROOT}/docs" "${doc_dir}/docs"
+  write_copyright "${pkg_root}" "${package}"
+  # Validate the files copied from the build, including a reused install tree.
+  python3 - "$pkg_root" "$package" "$VERSION" <<'PY_CONTACT'
+from email.parser import Parser
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+root, package, version = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+control = Parser().parsestr((root / "DEBIAN/control").read_text())
+maintainer = "XGroundControl Maintainers"
+address = "apt@xgroundcontrol.com"
+if (control.get_all("Maintainer") != [f"{maintainer} <{address}>"]
+        or control.get_all("Package") != [package] or control.get_all("Version") != [version]):
+    sys.exit("Unexpected package identity")
+xml = list(root.glob("opt/ros/*/share/*/package.xml"))
+if len(xml) != (0 if package == "libxgc-scene-core-dev" else 1):
+    sys.exit("Unexpected number of ROS manifests")
+for path in xml:
+    manifest = ET.parse(path).getroot()
+    contacts = [(item.text, item.get("email")) for item in manifest.findall("maintainer")]
+    if contacts != [(maintainer, address)]:
+        sys.exit("Unexpected ROS package maintainer")
+    license_id = "MIT" if package.endswith("-xgc-scene-adapter") else "LicenseRef-XGC-NonCommercial-1.0"
+    if [item.text for item in manifest.findall("license")] != [license_id]:
+        sys.exit("Unexpected ROS package license")
+PY_CONTACT
+  find "${pkg_root}" -type d -exec chmod 0755 {} +
+  find "${pkg_root}" -type f -exec chmod 0644 {} +
+  chmod 0755 "${pkg_root}/DEBIAN"
+}
+
+# The shared libraries of every type server. The executables are linked against
+# them, so this package is built first and names its libraries in a shlibs file:
+# the type server packages depend on exactly this version, through shlibs.
+package_common() {
+  local pkg_root="${BUILD_DIR}/${COMMON_PACKAGE}"
+  local library
+  local path
+  mkdir -p "${pkg_root}"
+  copy_path "${PREFIX_ROOT}/share/${COMMON_ROS_PACKAGE}" "${pkg_root}"
+  copy_path "${PREFIX_ROOT}/lib/${COMMON_ROS_PACKAGE}" "${pkg_root}"
+  for library in xgc2_robot_server xgc2_robot_server_ros1; do
+    # lib<name>.so is a development symlink and stays out of the package
+    for path in "${PREFIX_ROOT}/lib/lib${library}.so."*; do
+      copy_path "${path}" "${pkg_root}"
+    done
+    if [[ ! -e "${pkg_root}${PREFIX}/lib/lib${library}.so.0" ]]; then
+      echo "missing installed lib${library}.so.0" >&2
+      exit 1
+    fi
+  done
+  test -f "${pkg_root}${PREFIX}/share/${COMMON_ROS_PACKAGE}/package.xml"
+  mkdir -p "${pkg_root}/DEBIAN"
+  {
+    printf 'libxgc2_robot_server 0 %s (= %s)\n' "${COMMON_PACKAGE}" "${VERSION}"
+    printf 'libxgc2_robot_server_ros1 0 %s (= %s)\n' "${COMMON_PACKAGE}" "${VERSION}"
+  } > "${pkg_root}/DEBIAN/shlibs"
+  local shlibs_depends
+  shlibs_depends="$(EXCLUDE_PACKAGE="${COMMON_PACKAGE}" binary_dependencies \
+    "${pkg_root}${PREFIX}/lib/libxgc2_robot_server.so.0" \
+    "${pkg_root}${PREFIX}/lib/libxgc2_robot_server_ros1.so.0")"
+  local grpc_dep_version
+  grpc_dep_version="$(printf '%s\n' "${shlibs_depends}" | sed -nE 's/.*libxgc-xrpc-grpc3 \(>= ([^)]+)\).*/\1/p')"
+  if [[ -z "${grpc_dep_version}" ]] || ! dpkg --compare-versions "${grpc_dep_version}" ge "0.2.1-9~focal"; then
+    echo "common adapter requires the subscription-capable libxgc-xrpc-grpc3 >= 0.2.1-9~focal" >&2
+    exit 1
+  fi
+  write_control "${pkg_root}" "${COMMON_PACKAGE}" \
+    "${shlibs_depends}, ros-${ROS_DISTRO}-geometry-msgs, ros-${ROS_DISTRO}-roscpp, python3" \
+    "XGC2 ROS1 robot type server libraries" \
+    "Shared server core and ROS1 binding of the XGC2 robot type servers."
+  build_deb "${pkg_root}" "${COMMON_PACKAGE}"
+  chmod 0755 "${pkg_root}${PREFIX}/lib/${COMMON_ROS_PACKAGE}/xgc2-project-robot-assets"
+  fakeroot dpkg-deb --build "${pkg_root}" \
+    "${OUTPUT_DIR}/${COMMON_PACKAGE}_${VERSION}_${ARCH}.deb" >/dev/null
+}
+
+# One robot type server package: its executable, its profiles and catalogs, and
+# the process definitions of every robot type it serves.
+package_type_server() {
+  local package="$1"
+  local ros_package="$2"
+  local extra_depends="$3"
+  local summary="$4"
+  local detail="$5"
+  shift 5
+  local pkg_root="${BUILD_DIR}/${package}"
+  local executable="${PREFIX}/lib/${ros_package}/${ros_package}_node"
+  local definition_id
+  local manifest
+
+  mkdir -p "${pkg_root}"
+  copy_path "${PREFIX_ROOT}/share/${ros_package}" "${pkg_root}"
+  copy_path "${PREFIX_ROOT}/lib/${ros_package}" "${pkg_root}"
+  if [[ ! -x "${pkg_root}${executable}" ]]; then
+    echo "missing installed ${ros_package}_node executable" >&2
+    exit 1
+  fi
+  if [[ ! -f "${pkg_root}${PREFIX}/share/${ros_package}/profiles/schema/robot-adapter-profile-v4.schema.json" ]]; then
+    echo "missing installed ${ros_package} profile schema" >&2
+    exit 1
+  fi
+  for definition_id in "$@"; do
+    copy_path "${INSTALL_ROOT}/usr/share/xgc2/process-definitions/${definition_id}.json" "${pkg_root}"
+    copy_path "${INSTALL_ROOT}/usr/share/xgc2/robot-adapter-profiles/${definition_id}.json" "${pkg_root}"
+    for manifest in \
+      "/usr/share/xgc2/process-definitions/${definition_id}.json" \
+      "/usr/share/xgc2/robot-adapter-profiles/${definition_id}.json"; do
+      if [[ ! -f "${pkg_root}${manifest}" ]]; then
+        echo "missing installed ${definition_id} file: ${manifest}" >&2
+        exit 1
+      fi
+    done
+  done
+
+  local shlibs_depends
+  shlibs_depends="$(binary_dependencies "${pkg_root}${executable}")"
+  write_control "${pkg_root}" "${package}" \
+    "${shlibs_depends}, ${extra_depends}" \
+    "${summary}" "${detail}"
+  build_deb "${pkg_root}" "${package}"
+  chmod 0755 "${pkg_root}${executable}"
+  fakeroot dpkg-deb --build "${pkg_root}" \
+    "${OUTPUT_DIR}/${package}_${VERSION}_${ARCH}.deb" >/dev/null
+}
+
+package_tools() {
+  local tools_root="${BUILD_DIR}/${TOOLS_PACKAGE}"
+  local library_root="${PREFIX}/lib/${TOOLS_ROS_PACKAGE}"
+  local name
+  test -f "${INSTALL_ROOT}/usr/share/xgc2/process-definitions/xgc2-ros1-tools-adapter.json"
+  copy_path "${PREFIX_ROOT}/share/${TOOLS_ROS_PACKAGE}" "${tools_root}"
+  copy_path "${PREFIX_ROOT}/lib/${TOOLS_ROS_PACKAGE}" "${tools_root}"
+  copy_path "${INSTALL_ROOT}/usr/share/xgc2/process-definitions/xgc2-ros1-tools-adapter.json" "${tools_root}"
+  local tools_depends
+  tools_depends="$(binary_dependencies \
+    "${tools_root}${library_root}/setpoint_bridge_node" \
+    "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_node" \
+    "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_service_helper" \
+    "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_probe" \
+    "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_clock_wait" \
+    "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_rosbag_sim_record")"
+  write_control "${tools_root}" "${TOOLS_PACKAGE}" \
+    "${tools_depends}, python3, python3-xgc-xrpc (>= 0.2.1-9~focal), ros-${ROS_DISTRO}-rosbag, ros-${ROS_DISTRO}-rospy, ros-${ROS_DISTRO}-mavros-msgs, ros-${ROS_DISTRO}-nav-msgs, ros-${ROS_DISTRO}-ros-babel-fish, ros-${ROS_DISTRO}-roscpp, ros-${ROS_DISTRO}-roslib, ros-${ROS_DISTRO}-rosgraph-msgs, ros-${ROS_DISTRO}-std-msgs, ros-${ROS_DISTRO}-std-srvs" \
+    "Typed ROS1 Tools XRPC service and native ROS helpers" \
+    "Run-owned ROS1 Tools process: typed topic publishing and service calls over XRPC http.v1."
+  build_deb "${tools_root}" "${TOOLS_PACKAGE}"
+  chmod 0755 "${tools_root}${library_root}/setpoint_bridge_node"
+  for name in node service_helper probe clock_wait rosbag_recorder rosbag_sim_record flight_evidence; do
+    chmod 0755 "${tools_root}${library_root}/${TOOLS_ROS_PACKAGE}_${name}"
+  done
+  fakeroot dpkg-deb --build "${tools_root}" \
+    "${OUTPUT_DIR}/${TOOLS_PACKAGE}_${VERSION}_${ARCH}.deb" >/dev/null
+}
+
+# A native replay or compiler consumer can install this development package
+# independently of ROS. The installed targets compute their prefix relative
+# to the config file. Keep that layout intact under /usr.
+package_scene_sdk() {
+  local root="${BUILD_DIR}/${SCENE_SDK_PACKAGE}"
+  local archive="${PREFIX_ROOT}/lib/libxgc_scene_core.a"
+  local exports="${PREFIX_ROOT}/lib/cmake/XgcSceneCore"
+  test -s "$archive"
+  test -s "$exports/XgcSceneCoreConfig.cmake"
+  test -s "$exports/XgcSceneCoreTargets.cmake"
+  test -s "${PREFIX_ROOT}/include/xgc_scene/document.hpp"
+  mkdir -p "$root/DEBIAN" "$root/usr/lib/cmake" "$root/usr/include/xgc_scene"
+  cp -a "$archive" "$root/usr/lib/"
+  cp -a "$exports" "$root/usr/lib/cmake/"
+  cp -a "${PREFIX_ROOT}/include/xgc_scene/"*.hpp "$root/usr/include/xgc_scene/"
+  cat > "$root/DEBIAN/control" <<EOF
+Package: ${SCENE_SDK_PACKAGE}
+Version: ${VERSION}
+Section: libdevel
+Priority: optional
+Architecture: ${ARCH}
+Maintainer: XGroundControl Maintainers <apt@xgroundcontrol.com>
+Depends: libxgc-math-scene-dev (>= 0.6.0-12~focal), nlohmann-json3-dev, libyaml-cpp-dev, libssl-dev, libassimp-dev, libpugixml-dev, libsdformat9-dev, pkg-config
+Description: XGC native scene compiler development files
+ Static library, public headers and the XgcSceneCore::Core CMake target.
+EOF
+  append_source_digest "$root/DEBIAN/control" "${XGC2_SOURCE_DIGEST}"
+  build_deb "$root" "${SCENE_SDK_PACKAGE}"
+  fakeroot dpkg-deb --build "$root" \
+    "${OUTPUT_DIR}/${SCENE_SDK_PACKAGE}_${VERSION}_${ARCH}.deb" >/dev/null
+}
+
+package_scene() {
+  local scene_root="${BUILD_DIR}/${SCENE_PACKAGE}"
+  local library_root="${PREFIX}/lib/${SCENE_ROS_PACKAGE}"
+  local definition="/usr/share/xgc2/process-definitions/xgc2-ros1-scene-adapter.json"
+  local name
+  local -a binaries=()
+  test -f "${PREFIX_ROOT}/share/${SCENE_ROS_PACKAGE}/package.xml"
+  test -f "${INSTALL_ROOT}${definition}"
+  copy_path "${PREFIX_ROOT}/share/${SCENE_ROS_PACKAGE}" "${scene_root}"
+  copy_path "${PREFIX_ROOT}/lib/${SCENE_ROS_PACKAGE}" "${scene_root}"
+  copy_path "${INSTALL_ROOT}${definition}" "${scene_root}"
+  for name in xgc2_scene_adapter xgc2-scene-assemble xgc2-scene-prepare; do
+    test -x "${scene_root}${library_root}/${name}"
+    binaries+=("${scene_root}${library_root}/${name}")
+  done
+  local scene_depends
+  scene_depends="$(binary_dependencies "${binaries[@]}")"
+  write_control "${scene_root}" "${SCENE_PACKAGE}" \
+    "${scene_depends}, libxgc-xrpc3 (>= 0.2.1-9~focal), python3, ros-${ROS_DISTRO}-roscpp, ros-${ROS_DISTRO}-tf2-ros, ros-${ROS_DISTRO}-geometry-msgs, ros-${ROS_DISTRO}-visualization-msgs, ros-${ROS_DISTRO}-std-msgs, ros-${ROS_DISTRO}-xgc-geometry-msgs (>= 1.5.0-4)" \
+    "XGC2 ROS1 scene authoring service and finite scene tools" \
+    "Run-owned scene authoring, visualization and simulator application over XRPC http.v1."
+  build_deb "${scene_root}" "${SCENE_PACKAGE}"
+  for name in xgc2_scene_adapter xgc2-scene-assemble xgc2-scene-prepare; do
+    chmod 0755 "${scene_root}${library_root}/${name}"
+  done
+  fakeroot dpkg-deb --build "${scene_root}" \
+    "${OUTPUT_DIR}/${SCENE_PACKAGE}_${VERSION}_${ARCH}.deb" >/dev/null
+}
+
+# Local development may package only the built robot type. CI defaults to all.
+selection="${XGC2_ADAPTER_PACKAGE_SELECTION:-all}"
+case "$selection" in all|px4|ugv) ;; *) echo 'select all, px4 or ugv' >&2; exit 2;; esac
+package_common
+
+if [[ "$selection" == all || "$selection" == px4 ]]; then
+package_type_server \
+  "${PX4_PACKAGE}" \
+  "${PX4_ROS_PACKAGE}" \
+  "ros-${ROS_DISTRO}-geometry-msgs, ros-${ROS_DISTRO}-mavros-msgs, ros-${ROS_DISTRO}-roscpp, ros-${ROS_DISTRO}-sensor-msgs, xgc-zenoh (>= 1.10.2-3~), xgc-zenoh (<< 1.10.3~)" \
+  "XGC2 PX4 multirotor ROS1 type server" \
+  "Run-owned type server for PX4 multirotors: telemetry, diagnostics, and native command capabilities." \
+  "xgc2-px4-multirotor-ros1-adapter"
+
+fi
+if [[ "$selection" == all || "$selection" == ugv ]]; then
+package_type_server \
+  "${UGV_PACKAGE}" \
+  "${UGV_ROS_PACKAGE}" \
+  "ros-${ROS_DISTRO}-geometry-msgs, ros-${ROS_DISTRO}-roscpp, ros-${ROS_DISTRO}-sensor-msgs, ros-${ROS_DISTRO}-std-msgs, ros-${ROS_DISTRO}-xgc-ugv-reset-msgs (>= 2.0.0-1)" \
+  "XGC2 Scout Mini and Mecanum UGV ROS1 type servers" \
+  "Run-owned type servers for Scout Mini and Mecanum UGVs: VRPN acceleration telemetry, discrete motion control, and channel-diagnostic capabilities." \
+  "xgc2-scout-mini-ros1-adapter" \
+  "xgc2-mecanum-ugv-ros1-adapter"
+
+fi
+# The recording and ROS1 service helpers share the common ABI with either
+# selected type server; scene authoring remains an independent all-only package.
+package_tools
+if [[ "$selection" == all ]]; then
+  package_scene
+  package_scene_sdk
+fi
+
+find "${OUTPUT_DIR}" -maxdepth 1 -type f \
+  \( -name "${COMMON_PACKAGE}_*.deb" -o -name "${PX4_PACKAGE}_*.deb" \
+    -o -name "${UGV_PACKAGE}_*.deb" -o -name "${TOOLS_PACKAGE}_*.deb" \
+    -o -name "${SCENE_PACKAGE}_*.deb" -o -name "${SCENE_SDK_PACKAGE}_*.deb" \) \
+  -print | sort

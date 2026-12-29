@@ -1,0 +1,172 @@
+{
+  "apiVersion": "xgc.execution.process/v1",
+  "definitions": [
+    {
+      "id": "xgc2-ros1-scene-adapter",
+      "version": "0.7.0",
+      "label": "ROS1 Scene",
+      "description": "Scene authoring, visualization and a CPU sampled lidar fleet built from the unchanged frozen session robot roster for one Run, with explicit Gazebo, xsim and physical profiles. Started by the Run, ended with it.",
+      "parameters": {
+        "properties": {
+          "socketPath": {
+            "type": "string",
+            "fixedOnly": true
+          },
+          "targetId": {
+            "type": "string",
+            "default": "local",
+            "fixedOnly": true
+          },
+          "rosMasterUri": {
+            "type": "string",
+            "default": "http://127.0.0.1:11311"
+          },
+          "rosIp": {
+            "type": "string",
+            "default": "127.0.0.1"
+          },
+          "namespace": {
+            "type": "string",
+            "default": "/xgc_scene"
+          },
+          "sceneFile": {
+            "type": "string"
+          },
+          "workingFile": {
+            "type": "string",
+            "default": ""
+          },
+          "generationParametersJson": {
+            "type": "string",
+            "default": "{}"
+          },
+          "saveDirectory": {
+            "type": "string",
+            "default": ""
+          },
+          "frozen": {
+            "type": "boolean",
+            "default": false
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "gazebo",
+              "xsim",
+              "physical"
+            ],
+            "default": "gazebo"
+          },
+          "simulationEndpoint": {
+            "type": "string",
+            "fixedOnly": true,
+            "default": "",
+            "description": "The world host's Unix socket path from $session.endpoints.world; the adapter discovers the instance itself. Empty means no world and is rejected by the gazebo profile."
+          },
+          "lidarSocketPath": {
+            "type": "string",
+            "fixedOnly": true
+          },
+          "lidarEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "lidarDefaultsJson": {
+            "type": "string",
+            "default": "{}"
+          },
+          "sessionJson": {
+            "type": "string",
+            "default": "",
+            "description": "The frozen session facts of the Run as one JSON document, passed unchanged from $session by the scene workflow; empty means no fleet."
+          },
+          "runId": {
+            "type": "string",
+            "fixedOnly": true
+          },
+          "resourceRoot": {
+            "type": "string",
+            "fixedOnly": true,
+            "default": ""
+          },
+          "compiledSceneFile": {
+            "type": "string",
+            "fixedOnly": true,
+            "default": ""
+          }
+        },
+        "required": [
+          "socketPath",
+          "runId",
+          "targetId",
+          "rosMasterUri",
+          "sceneFile",
+          "lidarSocketPath",
+          "compiledSceneFile",
+          "resourceRoot"
+        ]
+      },
+      "command": {
+        "executable": "/opt/ros/noetic/lib/xgc_scene_ros1_adapter/xgc2_scene_adapter",
+        "args": [
+          "--socket-path",
+          "${socketPath}",
+          "--target-id",
+          "${targetId}",
+          "--run-id",
+          "${runId}",
+          "--node-name",
+          "xgc_scene_${runId}",
+          "--ros-master-uri",
+          "${rosMasterUri}",
+          "--ros-ip",
+          "${rosIp}",
+          "__ns:=${namespace}",
+          "__master:=${rosMasterUri}",
+          "__ip:=${rosIp}",
+          "_scene_file:=${sceneFile}",
+          "_resource_root:=${resourceRoot}",
+          "_compiled_scene_file:=${compiledSceneFile}",
+          "_working_file:=${workingFile}",
+          "_generation_parameters_json:=${generationParametersJson}",
+          "_save_directory:=${saveDirectory}",
+          "_target_id:=${targetId}",
+          "_xrpc_socket:=${socketPath}",
+          "_frozen:=${frozen}",
+          "_profile:=${profile}",
+          "_simulation_endpoint:=${simulationEndpoint}",
+          "_lidar_xrpc_socket:=${lidarSocketPath}",
+          "_lidar_enabled:=${lidarEnabled}",
+          "_lidar_defaults_json:=${lidarDefaultsJson}",
+          "--session-stdin"
+        ],
+        "stdinParameter": "sessionJson"
+      },
+      "services": [
+        {
+          "service": "xgc2.scene.authoring",
+          "api_version": "v1",
+          "profile": "http.v1",
+          "endpointParameter": "socketPath"
+        },
+        {
+          "service": "xgc2.sensor.lidar",
+          "api_version": "v1",
+          "profile": "http.v1",
+          "endpointParameter": "lidarSocketPath"
+        }
+      ],
+      "readiness": {
+        "kind": "describe",
+        "startGraceMs": 35000,
+        "timeoutMs": 30000
+      },
+      "stop": {
+        "graceMs": 5000
+      },
+      "setupFiles": [
+        "/opt/ros/noetic/setup.bash"
+      ]
+    }
+  ]
+}
