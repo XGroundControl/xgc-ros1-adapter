@@ -1,0 +1,12 @@
+XGC ROS1 adapter
+Copyright (c) 2026 XGC Team
+
+LicenseRef-XGC-NonCommercial-1.0 in LICENSE covers the common, PX4,
+UGV and ROS1 Tools packages, build scripts, profiles and tooling.
+The scene adapter in src/scene_ros1_adapter and scene core retain the
+MIT license in LICENSES/MIT.txt. Earlier grants remain in effect.
+
+The common library includes generated protocol code and links Zenoh C
+statically. Its binary package carries the Zenoh and zenoh-c notices.
+LICENSES contains additional terms for XRPC headers, JSON serialization
+and the Math scene geometry routines used in compiled packages.
