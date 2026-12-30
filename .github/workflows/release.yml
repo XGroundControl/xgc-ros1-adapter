@@ -37,7 +37,6 @@ permissions:
 env:
   XGC2_EXPECTED_VERSION: ${{ inputs.expected_version }}
   XGC2_EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-  XGC2_APT_OVERLAY_URL: ${{ inputs.apt_overlay_url }}
   XGC2_DEPENDENCY_SET_DIGEST: ${{ inputs.dependency_set_digest }}
 
 jobs:
@@ -63,8 +62,8 @@ jobs:
             echo "dependency_set_digest must be empty or 64 lowercase hex characters" >&2
             exit 1
           fi
-          if [[ -n "$APT_OVERLAY_URL" && ! "$DEPENDENCY_SET_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "apt_overlay_url requires a dependency_set_digest" >&2
+          if [[ -n "$APT_OVERLAY_URL" ]]; then
+            echo "Only the published package index is supported." >&2
             exit 1
           fi
   validate:
