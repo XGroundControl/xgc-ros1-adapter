@@ -6,7 +6,7 @@ package=${1:?package}
 suite=${2:?suite}
 case "$package:$suite" in
   libxgc-xrpc-dev:focal) target=0.2.1-9~focal bootstrap=0.2.1-9~focal ;;
-  xgc-vrpn-zenoh-dev:focal) target=0.1.0-11~focal bootstrap=0.1.0-11~focal ;;
+  xgc-vrpn-zenoh-dev:focal) target=0.1.0-12~focal bootstrap=0.1.0-12~focal ;;
   libxgc-math-scene-dev:focal) target=0.6.0-12~focal bootstrap=0.6.0-12~focal ;;
   xgc-protobuf-dev:focal) target=0.9.0-7~focal bootstrap=0.9.0-7~focal ;;
   xgc-zenoh:focal) target=1.10.2-3~focal bootstrap=1.10.2-3~focal ;;

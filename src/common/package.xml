@@ -34,6 +34,6 @@
   <exec_depend>roscpp</exec_depend>
 
   <build_depend version_eq="1.10.2-3~focal">xgc-zenoh</build_depend>
-  <build_depend version_gte="0.1.0-11~focal">xgc-vrpn-zenoh-dev</build_depend>
+  <build_depend version_eq="0.1.0-12~focal">xgc-vrpn-zenoh-dev</build_depend>
   <test_depend>rostest</test_depend>
 </package>

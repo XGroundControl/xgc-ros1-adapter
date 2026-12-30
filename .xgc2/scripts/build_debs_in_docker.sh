@@ -15,7 +15,6 @@ XGC2_GAZEBO_WORLDS_MIN_DEB_VERSION="1.5.0-9"
 XGC2_DEPENDENCY_SET_DIGEST="${XGC2_DEPENDENCY_SET_DIGEST:-}"
 PACKAGE_VERSION="${PACKAGE_VERSION:-}"
 XGC2_SOURCE_DIGEST="${XGC2_SOURCE_DIGEST:-}"
-EMPTY_DEPENDENCY_SET_DIGEST="4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -67,10 +66,16 @@ if [[ -n "${XGC2_SOURCE_DIGEST}" && ! "${XGC2_SOURCE_DIGEST}" =~ ^[0-9a-f]{64}$ 
   echo "XGC2_SOURCE_DIGEST must be empty or 64 lowercase hex characters" >&2
   exit 1
 fi
-if [[ -n "${XGC2_APT_OVERLAY_URL:-}" && -z "${XGC2_DEPENDENCY_SET_DIGEST}" ]]; then
-  echo "XGC2_APT_OVERLAY_URL requires XGC2_DEPENDENCY_SET_DIGEST" >&2
+if [[ -n "${XGC2_APT_OVERLAY_URL:-}" ]]; then
+  echo "Only the published package index is supported." >&2
   exit 1
 fi
+for origin in "${XGC2_APT_SOURCE_URL:-}" "${XGC2_APT_BASE_URL:-}"; do
+  if [[ -n "$origin" && "${origin%/}" != "https://apt.xgroundcontrol.com" ]]; then
+    echo "Only the published package index is supported." >&2
+    exit 1
+  fi
+done
 if [[ "${XGC2_BOOTSTRAP_COMMON_FROM_GIT:-false}" != "false" ||
       -n "${XGC2_PROTOBUF_SOURCE_ROOT:-}" ||
       -n "${XGC2_PROTOBUF_GIT_REF:-}" ]]; then
@@ -117,10 +122,7 @@ fi
 docker_env_args=(
   -e "PACKAGE_VERSION=${PACKAGE_VERSION}"
   -e "XGC2_SOURCE_DIGEST=${XGC2_SOURCE_DIGEST}"
-  -e XGC2_APT_SOURCE_URL
-  -e "XGC2_APT_OVERLAY_URL=${XGC2_APT_OVERLAY_URL:-}"
   -e "XGC2_DEPENDENCY_SET_DIGEST=${XGC2_DEPENDENCY_SET_DIGEST}"
-  -e "EMPTY_DEPENDENCY_SET_DIGEST=${EMPTY_DEPENDENCY_SET_DIGEST}"
   -e "BUILD_JOBS=${BUILD_JOBS}"
   -e "DEBIAN_FRONTEND=noninteractive"
   -e "EXPECTED_DEB_ARCH=${expected_deb_arch}"
@@ -150,7 +152,6 @@ flock "${docker_pull_lock_fd}"
 
 docker pull "${docker_platform_args[@]}" "${DOCKER_IMAGE}"
 docker create --name "${container_name}" \
-  ${XGC_APT_READ_FILE:+"--mount=type=bind,src=$XGC_APT_READ_FILE,dst=/etc/apt/auth.conf.d/xgc-reader.conf,readonly"} \
   "${docker_platform_args[@]}" \
   "${docker_network_args[@]}" \
   "${docker_env_args[@]}" \
@@ -213,9 +214,6 @@ docker exec "${container_name}" bash -lc '
 
     export CC=clang-10 CXX=clang++-10
 
-    if [[ "${XGC2_DEPENDENCY_SET_DIGEST}" == "${EMPTY_DEPENDENCY_SET_DIGEST}" ]]; then
-      unset XGC2_APT_OVERLAY_URL
-    fi
     bash /tmp/ros1-adapter/.xgc2/scripts/product-apt.sh focal
     apt_update
     sdk=/tmp/ros1-adapter/.xgc2/scripts/sdk-version.sh
